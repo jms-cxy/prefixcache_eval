@@ -47,3 +47,11 @@ class MlfqRequestState:
     level: int = 0
     consumed_service_s: float = 0.0
     last_boost_s: float = 0.0
+
+
+@dataclass(slots=True)
+class MlfqByteRequestState:
+    request_id: int
+    level: int = 0
+    consumed_bytes: int = 0
+    last_boost_s: float = 0.0
