@@ -97,6 +97,8 @@ def run_experiment_matrix(config):
                         "load": load,
                         "policy_name": policy_name,
                         "mean_completion_time_s": scenario_result.mean_completion_time_s,
+                        "throughput_gbps": scenario_result.throughput_gbps,
+                        "utilization": scenario_result.utilization,
                         "completion_records": scenario_result.completion_records,
                     }
                 )

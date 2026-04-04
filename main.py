@@ -1,4 +1,5 @@
 import argparse
+from datetime import datetime
 from pathlib import Path
 
 from report.html_renderer import render_report
@@ -14,7 +15,11 @@ def main() -> int:
 
     config = load_config(args.config)
     results = run_experiment_matrix(config)
-    html = render_report(results)
+    html = render_report(
+        results,
+        config=config,
+        generated_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+    )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html, encoding="utf-8")
