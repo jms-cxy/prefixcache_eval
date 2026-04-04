@@ -39,3 +39,11 @@ class Request:
             request_class=request_class,
             arrival_time_s=arrival_time_s,
         )
+
+
+@dataclass(slots=True)
+class MlfqRequestState:
+    request_id: int
+    level: int = 0
+    consumed_service_s: float = 0.0
+    last_boost_s: float = 0.0
