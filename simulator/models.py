@@ -55,3 +55,28 @@ class MlfqByteRequestState:
     level: int = 0
     consumed_bytes: int = 0
     last_boost_s: float = 0.0
+
+
+@dataclass(slots=True)
+class ClassSummary:
+    mean_s: float
+    p95_s: float
+    p99_s: float
+
+
+@dataclass(slots=True)
+class CompletionSummary:
+    overall_mean_s: float
+    p95_s: float
+    p99_s: float
+    by_class: dict[str, ClassSummary]
+
+
+@dataclass(slots=True)
+class ScenarioResult:
+    scenario_name: str
+    completed_request_count: int
+    mean_completion_time_s: float
+    throughput_gbps: float
+    utilization: float
+    completion_records: list[dict[str, float | str]] = field(default_factory=list)
