@@ -1,0 +1,9 @@
+global_bandwidth_gbps: 400
+per_ssu_bandwidth_gbps: 50
+request_classes:
+  short: {size_mb: 80, ratio: 0.60}
+  medium: {size_mb: 320, ratio: 0.35}
+  long: {size_mb: 1280, ratio: 0.05}
+policies:
+  wrr:
+    class_weights: {short: 10, medium: 4, long: 2}
