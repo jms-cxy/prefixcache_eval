@@ -28,3 +28,19 @@ def test_filter_highest_priority_flows_keeps_only_top_priority():
         {"key": (2, 0), "priority": 3},
         {"key": (4, 1), "priority": 3},
     ]
+
+
+def test_allocator_redistributes_global_capacity_after_local_throttling():
+    allocations = allocate_bandwidth(
+        flows=[
+            {"key": (1, 0), "ssu_id": 0, "weight": 1.0},
+            {"key": (2, 1), "ssu_id": 1, "weight": 1.0},
+            {"key": (3, 1), "ssu_id": 1, "weight": 1.0},
+        ],
+        global_cap_gbps=100,
+        per_ssu_cap_gbps=50,
+    )
+    assert round(sum(allocations.values()), 6) == 100
+    assert round(allocations[(1, 0)], 6) == 50
+    assert round(allocations[(2, 1)], 6) == 25
+    assert round(allocations[(3, 1)], 6) == 25

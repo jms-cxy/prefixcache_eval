@@ -10,6 +10,14 @@ def _percentile(values: list[float], percentile_index: int) -> float:
 
 
 def summarize_completion_times(completion_records):
+    if not completion_records:
+        return CompletionSummary(
+            overall_mean_s=0.0,
+            p90_s=0.0,
+            p95_s=0.0,
+            p99_s=0.0,
+            by_class={},
+        )
     values = [record["completion_time_s"] for record in completion_records]
     overall_mean = mean(values)
     by_class = {}
@@ -28,6 +36,7 @@ def summarize_completion_times(completion_records):
         )
     return CompletionSummary(
         overall_mean_s=overall_mean,
+        p90_s=_percentile(values, 89),
         p95_s=_percentile(values, 94),
         p99_s=_percentile(values, 98),
         by_class=by_class,

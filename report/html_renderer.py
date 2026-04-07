@@ -27,6 +27,13 @@ def _as_result_dict(result):
     data.setdefault("load", 0.0)
     data.setdefault("policy_name", data.get("scenario_name", "unknown"))
     data.setdefault("mean_completion_time_s", 0.0)
+    data.setdefault("repeat_count", 1)
+    data.setdefault("completed_by_class", None)
+    data.setdefault("unfinished_request_count", 0)
+    data.setdefault(
+        "unfinished_by_class",
+        {"short": 0, "medium": 0, "long": 0},
+    )
     data.setdefault("completion_records", [])
     return data
 
@@ -63,6 +70,16 @@ def _format_ratio(value):
     return f"{value:.2f}x"
 
 
+def _format_count(value):
+    if value is None:
+        return "n/a"
+    if isinstance(value, int):
+        return str(value)
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    return f"{value:.2f}"
+
+
 def _scenario_label(arrival_mode, load):
     return f"Scenario arrival_mode={arrival_mode}, load={load}"
 
@@ -76,9 +93,11 @@ def _metric_average(values):
 def _summarize_result(result):
     records = result["completion_records"]
     class_means = {class_name: None for class_name in CLASS_NAMES}
+    completed_by_class = result.get("completed_by_class")
     if records:
         summary = summarize_completion_times(records)
         overall_mean = summary.overall_mean_s
+        p90_s = summary.p90_s
         p95_s = summary.p95_s
         p99_s = summary.p99_s
         for class_name in CLASS_NAMES:
@@ -86,20 +105,41 @@ def _summarize_result(result):
             class_means[class_name] = (
                 None if class_summary is None else class_summary.mean_s
             )
+        if completed_by_class is None:
+            completed_by_class = {
+                class_name: sum(
+                    1
+                    for record in records
+                    if record["request_class"] == class_name
+                )
+                / max(result.get("repeat_count", 1), 1)
+                for class_name in CLASS_NAMES
+            }
     else:
         overall_mean = float(result.get("mean_completion_time_s", 0.0))
+        p90_s = None
         p95_s = None
         p99_s = None
+        if completed_by_class is None:
+            completed_by_class = {class_name: 0 for class_name in CLASS_NAMES}
 
     return {
         "overall_mean_s": overall_mean,
         "short_mean_s": class_means["short"],
         "medium_mean_s": class_means["medium"],
         "long_mean_s": class_means["long"],
+        "p90_s": p90_s,
         "p95_s": p95_s,
         "p99_s": p99_s,
         "throughput_gbps": result.get("throughput_gbps"),
         "utilization": result.get("utilization"),
+        "completed_short_count": completed_by_class.get("short"),
+        "completed_medium_count": completed_by_class.get("medium"),
+        "completed_long_count": completed_by_class.get("long"),
+        "unfinished_request_count": result.get("unfinished_request_count"),
+        "unfinished_short_count": result.get("unfinished_by_class", {}).get("short"),
+        "unfinished_medium_count": result.get("unfinished_by_class", {}).get("medium"),
+        "unfinished_long_count": result.get("unfinished_by_class", {}).get("long"),
     }
 
 
@@ -114,10 +154,18 @@ def _build_summary_rows(results):
             f"<td>{_format_seconds(summary['short_mean_s'])}</td>"
             f"<td>{_format_seconds(summary['medium_mean_s'])}</td>"
             f"<td>{_format_seconds(summary['long_mean_s'])}</td>"
+            f"<td>{_format_seconds(summary['p90_s'])}</td>"
             f"<td>{_format_seconds(summary['p95_s'])}</td>"
             f"<td>{_format_seconds(summary['p99_s'])}</td>"
             f"<td>{_format_gbps(summary['throughput_gbps'])}</td>"
             f"<td>{_format_ratio(summary['utilization'])}</td>"
+            f"<td>{_format_count(summary['completed_short_count'])}</td>"
+            f"<td>{_format_count(summary['completed_medium_count'])}</td>"
+            f"<td>{_format_count(summary['completed_long_count'])}</td>"
+            f"<td>{_format_count(summary['unfinished_request_count'])}</td>"
+            f"<td>{_format_count(summary['unfinished_short_count'])}</td>"
+            f"<td>{_format_count(summary['unfinished_medium_count'])}</td>"
+            f"<td>{_format_count(summary['unfinished_long_count'])}</td>"
             "</tr>"
         )
     return "\n".join(rows)
@@ -134,10 +182,18 @@ def _build_comparison_rows(results):
                 "short_mean_s": [],
                 "medium_mean_s": [],
                 "long_mean_s": [],
+                "p90_s": [],
                 "p95_s": [],
                 "p99_s": [],
                 "throughput_gbps": [],
                 "utilization": [],
+                "completed_short_count": [],
+                "completed_medium_count": [],
+                "completed_long_count": [],
+                "unfinished_request_count": [],
+                "unfinished_short_count": [],
+                "unfinished_medium_count": [],
+                "unfinished_long_count": [],
             },
         )
         for metric_name, metric_value in stats.items():
@@ -154,10 +210,18 @@ def _build_comparison_rows(results):
             f"<td>{_format_seconds(_metric_average(metric_bucket['short_mean_s']))}</td>"
             f"<td>{_format_seconds(_metric_average(metric_bucket['medium_mean_s']))}</td>"
             f"<td>{_format_seconds(_metric_average(metric_bucket['long_mean_s']))}</td>"
+            f"<td>{_format_seconds(_metric_average(metric_bucket['p90_s']))}</td>"
             f"<td>{_format_seconds(_metric_average(metric_bucket['p95_s']))}</td>"
             f"<td>{_format_seconds(_metric_average(metric_bucket['p99_s']))}</td>"
             f"<td>{_format_gbps(_metric_average(metric_bucket['throughput_gbps']))}</td>"
             f"<td>{_format_ratio(_metric_average(metric_bucket['utilization']))}</td>"
+            f"<td>{_format_count(_metric_average(metric_bucket['completed_short_count']))}</td>"
+            f"<td>{_format_count(_metric_average(metric_bucket['completed_medium_count']))}</td>"
+            f"<td>{_format_count(_metric_average(metric_bucket['completed_long_count']))}</td>"
+            f"<td>{_format_count(_metric_average(metric_bucket['unfinished_request_count']))}</td>"
+            f"<td>{_format_count(_metric_average(metric_bucket['unfinished_short_count']))}</td>"
+            f"<td>{_format_count(_metric_average(metric_bucket['unfinished_medium_count']))}</td>"
+            f"<td>{_format_count(_metric_average(metric_bucket['unfinished_long_count']))}</td>"
             "</tr>"
         )
     return "\n".join(rows)
@@ -198,7 +262,7 @@ def _render_comparison_summary(normalized_results):
     return (
         "<section>"
         "<h2>Comparison and Performance Summary</h2>"
-        "<p>Lower completion time is better. Long-request averages and tail percentiles help reveal starvation risk, while short-request averages capture latency sensitivity.</p>"
+        "<p>Lower completion time is better. Overall P90 captures the bulk tail, completed request counts show delivered work, and long-request averages plus unfinished counts help reveal starvation risk.</p>"
         "<table>"
         "<thead><tr>"
         "<th>Policy</th>"
@@ -206,10 +270,18 @@ def _render_comparison_summary(normalized_results):
         "<th>Short-request average completion time</th>"
         "<th>Medium-request average completion time</th>"
         "<th>Long-request average completion time</th>"
+        "<th>Overall P90</th>"
         "<th>Overall P95</th>"
         "<th>Overall P99</th>"
         "<th>Throughput</th>"
         "<th>Utilization</th>"
+        "<th>Completed short requests (avg/run)</th>"
+        "<th>Completed medium requests (avg/run)</th>"
+        "<th>Completed long requests (avg/run)</th>"
+        "<th>Unfinished requests (avg/run)</th>"
+        "<th>Unfinished short requests (avg/run)</th>"
+        "<th>Unfinished medium requests (avg/run)</th>"
+        "<th>Unfinished long requests (avg/run)</th>"
         "</tr></thead>"
         f"<tbody>{_build_comparison_rows(normalized_results)}</tbody>"
         "</table>"
@@ -254,7 +326,93 @@ def _render_appendix(config_data):
     )
 
 
-def render_report(results, config=None, generated_at=None):
+def _render_wrr_search_sections(report_metadata, normalized_results):
+    if not report_metadata or report_metadata.get("mode") != "wrr_search":
+        return ""
+
+    coarse_settings = report_metadata.get("coarse_settings", {})
+    fine_settings = report_metadata.get("fine_settings", {})
+    best_candidate = report_metadata.get("best_candidate", {})
+    default_weight_label = report_metadata.get("default_weight_label", "n/a")
+    candidate_rows = []
+    for candidate in report_metadata.get("candidate_ranking", []):
+        candidate_rows.append(
+            "<tr>"
+            f"<td>{escape(candidate['weight_label'])}</td>"
+            f"<td>{candidate['score']:.6f}</td>"
+            f"<td>{_format_seconds(candidate.get('short_mean_s'))}</td>"
+            f"<td>{_format_seconds(candidate.get('overall_mean_s'))}</td>"
+            f"<td>{_format_seconds(candidate.get('p90_s'))}</td>"
+            f"<td>{_format_count(candidate.get('completed_long_count'))}</td>"
+            f"<td>{_format_count(candidate.get('unfinished_long_count'))}</td>"
+            "</tr>"
+        )
+
+    final_policy_names = {"rr", "strict_priority", "wrr_default", "wrr_best"}
+    final_results = [
+        result for result in normalized_results if result["policy_name"] in final_policy_names
+    ]
+    final_comparison_rows = _build_comparison_rows(final_results)
+
+    return (
+        "<section>"
+        "<h2>WRR Search Overview</h2>"
+        f"<p>Default WRR weight: {escape(str(default_weight_label))}. "
+        f"Best WRR weight: {escape(str(best_candidate.get('weight_label', 'n/a')))}. "
+        f"Balanced score: {escape(str(best_candidate.get('score', 'n/a')))}.</p>"
+        f"<p>Coarse search settings: arrival modes {escape(', '.join(str(value) for value in coarse_settings.get('arrival_modes', [])) or 'n/a')}, "
+        f"loads {escape(', '.join(str(value) for value in coarse_settings.get('load_sweep', [])) or 'n/a')}, "
+        f"measurement {escape(str(coarse_settings.get('measurement_s', 'n/a')))} s, "
+        f"time step {escape(str(coarse_settings.get('time_step_us', 'n/a')))} us.</p>"
+        f"<p>Fine validation settings: arrival modes {escape(', '.join(str(value) for value in fine_settings.get('arrival_modes', [])) or 'n/a')}, "
+        f"loads {escape(', '.join(str(value) for value in fine_settings.get('load_sweep', [])) or 'n/a')}, "
+        f"measurement {escape(str(fine_settings.get('measurement_s', 'n/a')))} s, "
+        f"time step {escape(str(fine_settings.get('time_step_us', 'n/a')))} us.</p>"
+        "</section>"
+        "<section>"
+        "<h2>Candidate Ranking</h2>"
+        "<table>"
+        "<thead><tr>"
+        "<th>Weight</th>"
+        "<th>Score</th>"
+        "<th>Short-request average completion time</th>"
+        "<th>Overall average completion time</th>"
+        "<th>Overall P90</th>"
+        "<th>Completed long requests</th>"
+        "<th>Unfinished long requests</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(candidate_rows)}</tbody>"
+        "</table>"
+        "</section>"
+        "<section>"
+        "<h2>Final WRR Comparison</h2>"
+        "<table>"
+        "<thead><tr>"
+        "<th>Policy</th>"
+        "<th>Overall average completion time</th>"
+        "<th>Short-request average completion time</th>"
+        "<th>Medium-request average completion time</th>"
+        "<th>Long-request average completion time</th>"
+        "<th>Overall P90</th>"
+        "<th>Overall P95</th>"
+        "<th>Overall P99</th>"
+        "<th>Throughput</th>"
+        "<th>Utilization</th>"
+        "<th>Completed short requests (avg/run)</th>"
+        "<th>Completed medium requests (avg/run)</th>"
+        "<th>Completed long requests (avg/run)</th>"
+        "<th>Unfinished requests (avg/run)</th>"
+        "<th>Unfinished short requests (avg/run)</th>"
+        "<th>Unfinished medium requests (avg/run)</th>"
+        "<th>Unfinished long requests (avg/run)</th>"
+        "</tr></thead>"
+        f"<tbody>{final_comparison_rows}</tbody>"
+        "</table>"
+        "</section>"
+    )
+
+
+def render_report(results, config=None, generated_at=None, report_metadata=None):
     normalized_results = [_as_result_dict(result) for result in results]
     normalized_config = _as_config_dict(config)
 
@@ -278,14 +436,22 @@ def render_report(results, config=None, generated_at=None):
             "<th>Short-request average completion time</th>"
             "<th>Medium-request average completion time</th>"
             "<th>Long-request average completion time</th>"
+            "<th>Overall P90</th>"
             "<th>Overall P95</th>"
             "<th>Overall P99</th>"
             "<th>Throughput</th>"
             "<th>Utilization</th>"
+            "<th>Completed short requests (avg/run)</th>"
+            "<th>Completed medium requests (avg/run)</th>"
+            "<th>Completed long requests (avg/run)</th>"
+            "<th>Unfinished requests (avg/run)</th>"
+            "<th>Unfinished short requests (avg/run)</th>"
+            "<th>Unfinished medium requests (avg/run)</th>"
+            "<th>Unfinished long requests (avg/run)</th>"
             "</tr></thead>"
             f"<tbody>{summary_rows}</tbody>"
             "</table>"
-            "<p>Key observation: short-request averages capture responsiveness, while medium/long averages and long-tail CDFs show how each policy trades mean latency against starvation pressure.</p>"
+            "<p>Key observation: short-request averages capture responsiveness, Overall P90 captures the bulk tail, and completed versus unfinished request counts show how each policy trades delivered work against starvation pressure.</p>"
             "</section>"
         )
 
@@ -293,6 +459,10 @@ def render_report(results, config=None, generated_at=None):
     overview_section = _render_overview(
         normalized_config,
         generated_at,
+        normalized_results,
+    )
+    wrr_search_sections = _render_wrr_search_sections(
+        report_metadata,
         normalized_results,
     )
     comparison_section = _render_comparison_summary(normalized_results)
@@ -312,8 +482,9 @@ def render_report(results, config=None, generated_at=None):
         "</style></head>"
         "<body>"
         "<h1>PrefixCache Simulator Request Completion Report</h1>"
-        "<p>This report compares policy performance by request completion time, highlights short/medium/long request behavior, and includes request completion CDF plots.</p>"
+        "<p>This report compares policy performance by request completion time, highlights short/medium/long request behavior, includes Overall P90 plus completed and unfinished request counts, and provides request completion CDF plots.</p>"
         f"{overview_section}"
+        f"{wrr_search_sections}"
         f"{comparison_section}"
         f"{''.join(scenario_sections)}"
         f"{cdf_sections}"

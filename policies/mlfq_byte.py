@@ -1,4 +1,5 @@
 from simulator.models import MlfqByteRequestState
+from policies.base import PolicyDecision
 
 
 BYTES_PER_MB = 1024 * 1024
@@ -30,3 +31,11 @@ class MlfqBytePolicy:
             state.level = 0
             state.consumed_bytes = 0
         self.last_boost_s = now_s
+
+    def build_decision(self, active_flows, request_states: dict[int, MlfqByteRequestState]) -> PolicyDecision:
+        return PolicyDecision(
+            priorities={
+                (flow["request_id"], flow["ssu_id"]): self.level_count - request_states[flow["request_id"]].level
+                for flow in active_flows
+            }
+        )

@@ -1,4 +1,5 @@
 from simulator.models import MlfqRequestState
+from policies.base import PolicyDecision
 
 
 class MlfqBasePolicy:
@@ -26,3 +27,11 @@ class MlfqBasePolicy:
             state.level = 0
             state.consumed_service_s = 0.0
         self.last_boost_s = now_s
+
+    def build_decision(self, active_flows, request_states: dict[int, MlfqRequestState]) -> PolicyDecision:
+        return PolicyDecision(
+            priorities={
+                (flow["request_id"], flow["ssu_id"]): self.level_count - request_states[flow["request_id"]].level
+                for flow in active_flows
+            }
+        )
